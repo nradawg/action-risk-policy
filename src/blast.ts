@@ -55,7 +55,7 @@ export interface BlastRadius {
   readonly targets: TargetCount;
   readonly reversibility: Reversibility;
   readonly exposure: Exposure;
-  /** Sum over the declared amount paths, or null when none were present. */
+  /** Sum of magnitudes over the declared amount paths, or null when none were present. */
   readonly amount: number | null;
   /** Plain sentences explaining every unknown and every unbounded reading. */
   readonly notes: readonly string[];
@@ -304,7 +304,10 @@ function sumAmounts(descriptor: ActionDescriptor, args: JsonValue): number | nul
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       throw new PolicyError(`The amount at "${path}" is ${JSON.stringify(value)}, which is not a finite number. A threshold rule compares numbers, and comparing a threshold against a string is false in JavaScript as often as it is true, so a large transfer written as text would slip under a limit written as a number. Send the amount as a number, or drop "${path}" from the action descriptor.`, 'badArgs');
     }
-    total += value;
+    // Magnitudes, not signed values. Summing signed numbers lets a negative
+    // fee cancel a large transfer: 25000 and -20000 would read as 5000 and
+    // slip under a threshold of 10000 while 25000 still moves.
+    total += Math.abs(value);
     seen = true;
   }
 

@@ -12,7 +12,7 @@
     }
   },
   "files": ["dist", "README.md", "LICENSE"],
-  "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
+  "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run", "example": "npm run build && node examples/agent-loop.mjs" },
   "keywords": ["agents", "policy", "approval", "tool-use", "guardrails", "risk"],
   "author": "Nick Raddon",
   "license": "MIT",

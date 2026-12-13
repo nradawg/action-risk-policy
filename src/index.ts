@@ -85,3 +85,15 @@ export {
   type Rule,
   type RuleCondition,
 } from './policy.js';
+
+export {
+  assertToolCallExecutable,
+  decideToolCalls,
+  extractToolCalls,
+  normalizeToolCall,
+  refusalResult,
+  type NormalizedToolCall,
+  type ToolCallFormat,
+  type ToolCallOptions,
+  type ToolCallVerdict,
+} from './adapters.js';
