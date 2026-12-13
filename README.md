@@ -39,6 +39,41 @@ const approval = decision.requiresHuman ? policy.approve(decision, 'nick') : und
 policy.assertExecutable(decision, 'email.send', resolved.args, approval);
 ```
 
+## Straight from a model turn
+
+An agent loop does not have a `ResolvedAction`. It has an Anthropic message with `tool_use` blocks, an OpenAI message with `tool_calls`, a Responses API `output` list, or an MCP `tools/call` request. `decideToolCalls` takes any of those as they arrive and returns one verdict per call:
+
+```ts
+import { assertToolCallExecutable, decideToolCalls, refusalResult } from 'action-risk-policy';
+
+// Provider tool names cannot contain dots, so say which action each one is.
+const actionFor = { email_send: 'email.send', db_rows_delete: 'db.rows.delete' };
+
+for (const verdict of decideToolCalls(policy, message, { actionFor })) {
+  if (verdict.outcome === 'deny') { results.push(refusalResult(verdict)); continue; }
+
+  const approval = verdict.outcome === 'confirm'
+    ? policy.approve(verdict.decision, await askHuman(verdict))
+    : undefined;
+
+  // Immediately before the call, with the block that is about to run:
+  assertToolCallExecutable(policy, verdict, blockAboutToRun, approval, { actionFor });
+  results.push(await run(blockAboutToRun));
+}
+```
+
+The glue this replaces goes wrong in the usual direction. OpenAI sends `arguments` as a JSON string, and a policy handed that string sees one opaque scalar: every target, selector and amount path reads as absent, and the external recipient inside it is scored internal. So the string is parsed here, and one that does not parse is a verdict, not a guess.
+
+A call that cannot be judged comes back as `outcome: 'deny'` with `decision: null` and the `PolicyError` in `error`. That covers a tool the policy does not declare, truncated argument JSON, and leftover template syntax. It is a verdict rather than a throw because one turn can carry several calls: a throw on the first never looks at the rest, and a caller that only switches on `outcome` still fails closed.
+
+`refusalResult` builds the reply for a call that did not run, in the shape the call arrived in: a `tool_result` block with `is_error` for Anthropic, a `tool` message for chat completions, a `function_call_output` for Responses, an `isError` result for MCP. A refused call still needs one. Both APIs reject the next request when a call has no matching result, and a loop that drops the call instead leaves the model believing it ran.
+
+`assertToolCallExecutable` takes the call about to run as its own argument on purpose. Passing `verdict.call` back in would compare the judged call with itself.
+
+`npm run example` runs [examples/agent-loop.mjs](examples/agent-loop.mjs): one recorded turn with an allowed call, an approved one, a denied one and an undeclared one, with no network and no API key.
+
+Streamed calls have to be complete before they are judged, and the Vercel AI SDK part shapes are not read yet; map those to `{ name, arguments }` yourself.
+
 ## The check and the call are about different arguments
 
 That is the whole problem. A policy check is a statement about a specific request, and there are two moments where the request in front of the checker is not the request that runs. Both of them fail open, which is the only kind of failure that matters here.
@@ -101,6 +136,8 @@ There is also a third answer besides a number and everything. A populated filter
 
 Exposure is derived from the audience paths against `internalDomains`. An address whose domain cannot be read at all counts as external rather than internal, since being wrong in that direction costs a confirmation and being wrong in the other costs a leak. URLs are parsed before email addresses: `https://user@host/path` contains an at sign, and reading it as an address yields `host/path` as the domain.
 
+Amounts are summed as magnitudes. Summing signed values lets a negative fee cancel a transfer: `amount: 25000, fee: -20000` would read as 5000 and pass under a threshold of 10000 while 25000 still moves.
+
 An amount path holding a string throws instead of comparing. `"25000" >= 10000` is true, `"9000" >= 10000` is false, and `"25000" >= "10000"` is false, so a threshold silently means something different depending on which side got stringified.
 
 ## Known limitations
@@ -123,7 +160,7 @@ An amount path holding a string throws instead of comparing. `"25000" >= 10000` 
 
 ```bash
 npm install
-npm test   # 95 tests: argument snapshots, canonical fingerprints, rule ordering, blast radius
+npm test   # 122 tests: argument snapshots, canonical fingerprints, rule ordering, blast radius, provider tool calls
 ```
 
 The tests demonstrate the traps before demonstrating the fixes: that `Object.keys` reorders numeric ids, that `JSON.stringify` erases `undefined`, and that a template recipient parses to no domain at all.
