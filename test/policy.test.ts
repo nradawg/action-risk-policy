@@ -953,3 +953,40 @@ describe('deciding', () => {
     ).not.toThrow();
   });
 });
+
+describe('targetsUnbounded: false', () => {
+  const rules: Rule[] = [
+    {
+      id: 'bounded-delete',
+      actions: ['db.rows.delete'],
+      when: { targetsUnbounded: false },
+      outcome: 'allow',
+      reason: 'A delete with a filter that bounds it.',
+    },
+  ];
+
+  it('does not match a rule that says the targets must not be unbounded', () => {
+    const policy = makePolicy({ rules, defaultOutcome: 'deny' });
+    const decision = policy.decide(policy.certify('db.rows.delete', { where: {} }));
+    expect(decision.matched.map((m) => m.id)).not.toContain('bounded-delete');
+    expect(decision.outcome).toBe('deny');
+  });
+
+  it('matches that rule when the delete is bounded', () => {
+    const policy = makePolicy({ rules, defaultOutcome: 'deny' });
+    const decision = policy.decide(policy.certify('db.rows.delete', { where: { status: 'draft' } }));
+    expect(decision.matched.map((m) => m.id)).toContain('bounded-delete');
+  });
+
+  it('reads targetsUnknown: false the same way', () => {
+    const unknownExcluded: Rule[] = [{ ...rules[0]!, when: { targetsUnknown: false } }];
+    const policy = makePolicy({ rules: unknownExcluded, defaultOutcome: 'deny' });
+    const filtered = policy.decide(policy.certify('db.rows.delete', { where: { status: 'draft' } }));
+    expect(filtered.matched.map((m) => m.id)).not.toContain('bounded-delete');
+  });
+
+  it('gives an explicit false its own policy id and leaves unset rules where they were', () => {
+    const unset: Rule[] = [{ ...rules[0]!, when: {} }];
+    expect(makePolicy({ rules }).policyId).not.toBe(makePolicy({ rules: unset }).policyId);
+  });
+});

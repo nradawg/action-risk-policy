@@ -432,8 +432,9 @@ function validateCondition(rule: Rule): RuleCondition {
 
 function conditionHolds(when: RuleCondition, blast: BlastRadius, args: JsonValue): boolean {
   if (when.targetsAtLeast !== undefined && !targetsAtLeast(blast.targets, when.targetsAtLeast)) return false;
-  if (when.targetsUnbounded === true && blast.targets.kind !== 'unbounded') return false;
-  if (when.targetsUnknown === true && blast.targets.kind !== 'unknown') return false;
+  // An explicit false is a condition too: the rule holds only when the targets are not of that kind.
+  if (when.targetsUnbounded !== undefined && (blast.targets.kind === 'unbounded') !== when.targetsUnbounded) return false;
+  if (when.targetsUnknown !== undefined && (blast.targets.kind === 'unknown') !== when.targetsUnknown) return false;
   if (when.reversibilityIn !== undefined && !when.reversibilityIn.includes(blast.reversibility)) return false;
   if (when.exposureIn !== undefined && !when.exposureIn.includes(blast.exposure)) return false;
   if (when.amountAtLeast !== undefined && (blast.amount === null || blast.amount < when.amountAtLeast)) return false;
@@ -477,8 +478,9 @@ function policyShape(config: PolicyConfig, rules: readonly CompiledRule[]): Json
       priority: rule.priority,
       when: {
         targetsAtLeast: rule.when.targetsAtLeast ?? null,
-        targetsUnbounded: rule.when.targetsUnbounded === true,
-        targetsUnknown: rule.when.targetsUnknown === true,
+        // Unset stays false so existing fingerprints do not move; an explicit false gets its own value.
+        targetsUnbounded: rule.when.targetsUnbounded === false ? 'excluded' : rule.when.targetsUnbounded === true,
+        targetsUnknown: rule.when.targetsUnknown === false ? 'excluded' : rule.when.targetsUnknown === true,
         reversibilityIn: [...(rule.when.reversibilityIn ?? [])],
         exposureIn: [...(rule.when.exposureIn ?? [])],
         amountAtLeast: rule.when.amountAtLeast ?? null,
